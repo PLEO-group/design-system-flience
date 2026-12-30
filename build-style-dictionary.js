@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const StyleDictionary = require('style-dictionary');
+const { default: StyleDictionary } = require('style-dictionary');
 
 const ROOT = __dirname;
 const DIST_DIR = path.join(ROOT, 'dist');
@@ -174,7 +174,7 @@ function sourceFileName(filePath) {
 
 function filterSourceTokens(dictionary, sourceFiles) {
   const sourceFileNames = new Set(sourceFiles.map((filePath) => path.basename(filePath)));
-  return dictionary.allProperties.filter((token) => sourceFileNames.has(sourceFileName(token.filePath)));
+  return dictionary.allTokens.filter((token) => sourceFileNames.has(sourceFileName(token.filePath)));
 }
 
 function uniqueLines(tokens, formatter) {
@@ -196,7 +196,7 @@ function uniqueLines(tokens, formatter) {
 }
 
 function buildCoreCss({ dictionary, options }) {
-  const lines = uniqueLines(dictionary.allProperties, (token) => {
+  const lines = uniqueLines(dictionary.allTokens, (token) => {
     return `${cssVariableName(token)}: ${formatCssValue(token)};`;
   });
 
@@ -213,13 +213,13 @@ function buildSemanticCss({ dictionary, options }) {
 }
 
 function buildTailwindCss({ dictionary, options }) {
-  const lines = uniqueLines(dictionary.allProperties, (token) => {
+  const lines = uniqueLines(dictionary.allTokens, (token) => {
     const name = cssVariableName(token);
     return `${name}: var(${name});`;
   });
   const seen = new Set(lines.map(declarationName).filter(Boolean));
 
-  dictionary.allProperties.forEach((token) => {
+  dictionary.allTokens.forEach((token) => {
     if (!isSpaceToken(token)) {
       return;
     }
@@ -246,30 +246,40 @@ function buildScssVariables({ dictionary, options }) {
   }).join('\n');
 }
 
-function registerFormats() {
+function registerHooks() {
+  // Keep the published hex representation of colors with alpha.
+  for (const name of ['css', 'scss']) {
+    StyleDictionary.registerTransformGroup({
+      name: `flience/${name}`,
+      transforms: StyleDictionary.hooks.transformGroups[name].map((transform) =>
+        transform === 'color/css' ? 'color/hex' : transform
+      ),
+    });
+  }
+
   StyleDictionary.registerFormat({
     name: 'flience/css-core-variables',
-    formatter: buildCoreCss,
+    format: buildCoreCss,
   });
 
   StyleDictionary.registerFormat({
     name: 'flience/css-semantic-variables',
-    formatter: buildSemanticCss,
+    format: buildSemanticCss,
   });
 
   StyleDictionary.registerFormat({
     name: 'flience/css-tailwind-theme',
-    formatter: buildTailwindCss,
+    format: buildTailwindCss,
   });
 
   StyleDictionary.registerFormat({
     name: 'flience/scss-variables',
-    formatter: buildScssVariables,
+    format: buildScssVariables,
   });
 }
 
 function build(config) {
-  StyleDictionary.extend(config).buildAllPlatforms();
+  return new StyleDictionary(config).buildAllPlatforms();
 }
 
 function cssFile(destination, format, options = {}) {
@@ -286,7 +296,7 @@ function getSemanticConfig({ name, include, source, selector, cssDestination, sc
     source,
     platforms: {
       css: {
-        transformGroup: 'css',
+        transformGroup: 'flience/css',
         buildPath: 'dist/css/',
         files: [
           cssFile(cssDestination, 'flience/css-semantic-variables', {
@@ -296,7 +306,7 @@ function getSemanticConfig({ name, include, source, selector, cssDestination, sc
         ],
       },
       scss: {
-        transformGroup: 'scss',
+        transformGroup: 'flience/scss',
         buildPath: 'dist/scss/',
         files: [
           {
@@ -805,7 +815,7 @@ function bundleSemanticColorCss() {
   writeDistCss('tokens.css', `${coreCss}\n\n${semanticCss}`);
 }
 
-function run() {
+async function run() {
   fs.rmSync(TEMP_DIR, { recursive: true, force: true });
   fs.mkdirSync(TEMP_DIR, { recursive: true });
 
@@ -813,13 +823,13 @@ function run() {
 
   try {
     cleanOutput();
-    registerFormats();
+    registerHooks();
 
-    build({
+    await build({
       source: [normalized.colorBase, normalized.typeBase],
       platforms: {
         css: {
-          transformGroup: 'css',
+          transformGroup: 'flience/css',
           buildPath: 'dist/css/',
           files: [
             cssFile('tokens.css', 'flience/css-core-variables', {
@@ -830,7 +840,7 @@ function run() {
       },
     });
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'light',
         include: [normalized.colorBase, normalized.typeBase],
@@ -840,7 +850,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'dark',
         include: [normalized.colorBase, normalized.typeBase],
@@ -852,11 +862,11 @@ function run() {
 
     bundleSemanticColorCss();
 
-    build({
+    await build({
       source: [normalized.spaceBase],
       platforms: {
         css: {
-          transformGroup: 'css',
+          transformGroup: 'flience/css',
           buildPath: 'dist/css/',
           files: [
             cssFile('tokens.space.core.css', 'flience/css-core-variables', {
@@ -865,7 +875,7 @@ function run() {
           ],
         },
         scss: {
-          transformGroup: 'scss',
+          transformGroup: 'flience/scss',
           buildPath: 'dist/scss/',
           files: [
             {
@@ -882,7 +892,7 @@ function run() {
 
     writeSpaceCoreDynamicCss();
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'space_desktop',
         include: [normalized.spaceBase],
@@ -892,7 +902,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'space_tablet',
         include: [normalized.spaceBase],
@@ -902,7 +912,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'space_laptop',
         include: [normalized.spaceBase],
@@ -912,7 +922,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'space_mobile',
         include: [normalized.spaceBase],
@@ -927,7 +937,7 @@ function run() {
     writeSpaceTailwindCss({ fileName: 'space.with-laptop.tailwind.css', includeLaptop: true });
     writeSpaceBundleCss({ fileName: 'space.with-laptop.css', tailwindFileName: 'space.with-laptop.tailwind.css' });
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'typography_desktop',
         include: [normalized.typeBase],
@@ -937,7 +947,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'typography_tablet',
         include: [normalized.typeBase],
@@ -947,7 +957,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'typography_laptop',
         include: [normalized.typeBase],
@@ -957,7 +967,7 @@ function run() {
       })
     );
 
-    build(
+    await build(
       getSemanticConfig({
         name: 'typography_mobile',
         include: [normalized.typeBase],
@@ -983,12 +993,12 @@ function run() {
       utilitiesFileName: 'typography.with-laptop.utilities.css',
     });
 
-    build({
+    await build({
       include: [normalized.colorBase, normalized.typeBase, normalized.spaceBase],
       source: [normalized.colorLight, normalized.typeDesktop, normalized.spaceDesktop],
       platforms: {
         css: {
-          transformGroup: 'css',
+          transformGroup: 'flience/css',
           buildPath: 'dist/css/',
           files: [
             cssFile('tokens.tailwind.css', 'flience/css-tailwind-theme', {
@@ -1005,4 +1015,7 @@ function run() {
   }
 }
 
-run();
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

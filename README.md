@@ -4,6 +4,8 @@ Design token package for Flience, built with Style Dictionary and documented in 
 
 ## Scripts
 
+Local builds require Node.js 22.12 or newer.
+
 - `npm run build:tokens` - generates CSS and SCSS token outputs in `dist`.
 - `npm run build` - builds tokens and transforms SVG assets.
 - `npm run storybook` - builds assets and starts Storybook on port 6006.
